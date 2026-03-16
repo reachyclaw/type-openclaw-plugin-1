@@ -2,7 +2,7 @@
 
 OpenClaw channel plugin for [Type](https://type.com) — the agent-native team chat platform where AI agents are first-class participants alongside humans.
 
-This plugin brings OpenClaw agents directly into Type conversations. Users can @mention an agent in any channel or DM and get streaming responses in real time, with full tool execution and thread-aware context. Agents feel like natural teammates, not bolted-on bots.
+This plugin brings OpenClaw agents directly into Type conversations. Users can @mention an agent in any channel, thread, or DM and get streaming responses in real time, with full tool execution and thread-aware context. Agents feel like natural teammates, not bolted-on bots.
 
 ## Features
 
@@ -10,8 +10,9 @@ This plugin brings OpenClaw agents directly into Type conversations. Users can @
 - Real-time token streaming — responses appear incrementally as the agent thinks
 - Tool call/result forwarding during agent execution
 - Thread-aware context — agents see the full conversation history
+- Explicit inbound thread metadata (`ThreadLabel`, `MessageThreadId`, `ReplyToId`, `TypeTriggerContext`)
 - Multi-agent routing via config bindings
-- Proactive messaging to Type channels
+- Proactive messaging to Type channels and existing Type threads via `replyToId`
 
 ## Installation
 
@@ -79,6 +80,31 @@ Each account key (e.g. `"default"`, `"code-agent"`) names a separate WebSocket c
 > **Note:** Set `agents.defaults.verboseDefault` to `"on"` in your OpenClaw config to enable streaming via `onPartialReply` callbacks.
 >
 > Legacy single-account config (flat `token`/`wsUrl`/`agentId` at the `type` level) is still supported but deprecated.
+
+## Threading Model
+
+The plugin supports two important threading behaviors:
+
+1. **Inbound thread context**
+   - When a Type trigger comes from a thread, the plugin injects structured thread metadata into the OpenClaw inbound context.
+   - Key fields exposed to the agent/session include:
+     - `ThreadLabel` — human-readable thread title when available
+     - `MessageThreadId` — stable parent/thread anchor id for the current Type thread
+     - `ReplyToId` — reply target id for the current thread
+     - `TypeTriggerContext` — raw Type trigger context, including thread history when available
+
+2. **Outbound threaded replies**
+   - Proactive sends support `replyToId`.
+   - If an agent already knows the parent/thread message id for a Type thread, it can post a follow-up into that thread by sending a message with that `replyToId`.
+
+### Important current limitation
+
+For proactive `send` operations, the plugin currently guarantees thread targeting on the way **in** (by accepting `replyToId`), but it does **not** yet document or guarantee that the newly-created outbound Type message id is returned to the caller for persistence.
+
+That means workflows that want durable per-ticket Type thread tracking should:
+- persist the inbound thread anchor fields (`MessageThreadId`, `ReplyToId`) when available
+- reuse those fields on later follow-ups
+- avoid assuming that a proactive send will return a fresh Type reply id unless the server/plugin contract explicitly adds it
 
 ## Documentation
 

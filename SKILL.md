@@ -94,12 +94,42 @@ The connection auto-reconnects with exponential backoff (1s base, 60s max, with 
 
 ### Message Flow
 
-1. User mentions the agent in Type (channel or DM)
+1. User mentions the agent in Type (channel, thread, or DM)
 2. Type creates a streaming placeholder message and sends a `message` trigger over WS
 3. Plugin dispatches through OpenClaw's standard agent reply pipeline
 4. Agent generates response; `onPartialReply` fires with accumulated text
 5. Plugin streams deltas to Type: `stream_start` -> `stream_event` (tokens) -> `stream_finish`
 6. Type accumulates text and publishes real-time updates to connected clients
+
+### Thread Metadata Exposed To Agents
+
+When a trigger comes from a Type thread, the plugin injects structured thread context into the OpenClaw inbound context.
+
+Important fields exposed to the receiving agent/session:
+- `ThreadLabel` — human-readable thread title when Type provides one
+- `MessageThreadId` — stable parent/thread anchor for the active Type thread
+- `ReplyToId` — reply target id for the active Type thread
+- `TypeTriggerContext` — raw Type trigger payload, including thread history when available
+
+These fields let workflows persist Type thread anchors in local state (for example ticket trackers) and reuse them later for follow-up replies.
+
+### Reusing Existing Type Threads
+
+For proactive sends, the plugin supports `replyToId`.
+
+Use this model:
+- capture `MessageThreadId` and/or `ReplyToId` from inbound context when a workflow first touches a Type thread
+- store those ids in workflow state if later follow-ups need to land in the same Type thread
+- when sending a follow-up, pass the saved `replyToId` so the message lands in the existing Type thread instead of creating a fresh top-level post
+
+### Current Limitation: Outbound Message ID Capture
+
+The current plugin contract makes inbound thread anchoring explicit and allows outbound threaded replies via `replyToId`, but it does **not** yet promise that proactive `send` calls return a newly-created Type message id for persistence.
+
+So if a workflow needs durable thread continuity, prefer this pattern:
+- persist the inbound thread anchor ids when available
+- reuse those ids on later sends
+- do not assume a proactive send will hand back a fresh reply/message id unless the Type server/plugin protocol explicitly adds that guarantee
 
 ### Streaming Protocol
 
@@ -123,7 +153,7 @@ The plugin sets `disableBlockStreaming: true` in `replyOptions` and uses `onPart
 
 | Type | Description |
 |------|-------------|
-| `message` | Agent was triggered (mentioned in channel or DM) |
+| `message` | Agent was triggered (mentioned in channel, thread, or DM) |
 | `ping` | Keepalive (reply with `pong`) |
 | `success` | Ack for a previous outbound message |
 | `error` | Error for a previous outbound message |
